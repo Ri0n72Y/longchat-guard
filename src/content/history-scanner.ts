@@ -39,6 +39,14 @@ export interface HistoryScanDiagnostic {
   totalMessageCount?: number
   reason?: HistoryScanFailureReason
   surfaceHint?: string
+  alignmentFailure?: 'duplicate_identity' | 'no_overlap' | 'prefix_conflict'
+  overlapCount?: number
+  contentOverlapCount?: number
+  incomingCount?: number
+  existingCount?: number
+  duplicateCount?: number
+  incomingStableCount?: number
+  existingStableCount?: number
 }
 
 export interface HistoryScanResult {
@@ -89,9 +97,12 @@ const MAX_HEIGHT_SETTLE_CHECKS = 12
 export async function scanConversationHistory(
   doc: Document,
   observeWindow: ObserveWindow,
-  options: HistoryScanOptions = {}
+  options: HistoryScanOptions = {},
+  preparedSurface?: HTMLElement
 ): Promise<HistoryScanResult> {
-  const surface = findConversationScrollContainer(doc)
+  // Preloading and verification must refer to the same timeline.
+  const surface = preparedSurface ?? findConversationScrollContainer(doc)
+  if (preparedSurface && !preparedSurface.isConnected) return emptyFailure('no_scroll_container')
   if (!surface) return emptyFailure('no_scroll_container')
   return scanHistorySource(
     {
@@ -250,18 +261,35 @@ export async function scanHistorySource(
     observed: ObservedMessageRecord[]
   ):
     | { ok: true; addedCount: number; firstVisible: string; lastVisible: string }
-    | { ok: false; reason: 'window_alignment_failed' } => {
+    | { ok: false; reason: 'window_alignment_failed'; detail: Partial<HistoryScanDiagnostic> } => {
     const identities = observed.map(observedIdentity)
-    if (new Set(identities).size !== identities.length) {
-      return { ok: false, reason: 'window_alignment_failed' }
+    const duplicateCount = identities.length - new Set(identities).size
+    const reject = (alignmentFailure: NonNullable<HistoryScanDiagnostic['alignmentFailure']>, overlapCount = 0) => {
+      // Compare content only for diagnostics; never use it to certify continuity.
+      const contentKey = (message: ObservedMessageRecord) => JSON.stringify([message.role, message.contentFingerprint])
+      const previous = activeIdentities.flatMap(identity => {
+        const message = recordsByIdentity.get(identity)
+        return message ? [message] : []
+      })
+      return { ok: false as const, reason: 'window_alignment_failed' as const, detail: {
+        alignmentFailure, overlapCount, duplicateCount,
+        contentOverlapCount: longestSuffixPrefixOverlap(observed.map(contentKey), previous.map(contentKey)),
+        incomingCount: observed.length, existingCount: activeIdentities.length,
+        incomingStableCount: observed.filter(message => Boolean(message.stableHintHash)).length,
+        existingStableCount: previous.filter(message => Boolean(message.stableHintHash)).length
+      } }
+    }
+    if (duplicateCount > 0) return reject('duplicate_identity')
+
+    const commitWindow = (): void => {
+      observed.forEach((message, index) => {
+        const identity = identities[index]
+        if (identity) recordsByIdentity.set(identity, message)
+      })
     }
 
-    observed.forEach((message, index) => {
-      const identity = identities[index]
-      if (identity) recordsByIdentity.set(identity, message)
-    })
-
     if (activeIdentities.length === 0) {
+      commitWindow()
       activeIdentities = [...identities]
       return {
         ok: true,
@@ -272,6 +300,7 @@ export async function scanHistorySource(
     }
 
     if (findContiguousSubsequence(activeIdentities, identities) >= 0) {
+      commitWindow()
       return {
         ok: true,
         addedCount: 0,
@@ -281,13 +310,14 @@ export async function scanHistorySource(
     }
 
     const overlap = longestSuffixPrefixOverlap(identities, activeIdentities)
-    if (overlap <= 0) return { ok: false, reason: 'window_alignment_failed' }
+    if (overlap <= 0) return reject('no_overlap')
 
     const prefix = identities.slice(0, identities.length - overlap)
     if (prefix.some((identity) => activeIdentities.includes(identity))) {
-      return { ok: false, reason: 'window_alignment_failed' }
+      return reject('prefix_conflict', overlap)
     }
 
+    commitWindow()
     activeIdentities = [...prefix, ...activeIdentities]
     return {
       ok: true,
@@ -313,7 +343,14 @@ export async function scanHistorySource(
     const read = await readObservedWindow(phase, step, waitForEmpty)
     if (!read.ok) return read
     const merged = mergeBackwardWindow(read.observed)
-    if (!merged.ok) return merged
+    if (!merged.ok) {
+      record(phase, {
+        ...(step !== undefined ? { step } : {}),
+        reason: merged.reason,
+        ...merged.detail
+      })
+      return merged
+    }
     record('capture', {
       ...(step !== undefined ? { step } : {}),
       pageMessageCount: read.pageMessageCount,

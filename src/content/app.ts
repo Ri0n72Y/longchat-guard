@@ -991,14 +991,37 @@ export async function startGuard(): Promise<void> {
       // The user's action starts the read immediately. The shield must stay
       // hit-test transparent over ChatGPT's actual conversation scroll target.
       activity.shield = createAutoReadShield(cancel)
-      return await runHistoryAfterAutomaticPreparation(
+      let preparedSurface: HTMLElement | undefined
+      const result = await runHistoryAfterAutomaticPreparation(
         controller.signal,
-        () => prepareHistoryWithBrowserInput(controller.signal,phase=>{
-          activity.shield?.setStage(phase==='done'?'verify':phase)
-        }),
-        () => scanConversationHistory(document,observePageMessages),
+        async () => {
+          preparedSurface = await prepareHistoryWithBrowserInput(controller.signal,phase=>{
+            activity.shield?.setStage(phase==='done'?'verify':phase)
+          })
+        },
+        () => scanConversationHistory(document,observePageMessages,{},preparedSurface),
         () => activity.shield?.setStage('verify')
       )
+      if (!result.complete) {
+        // Local development diagnostic: counts and fixed enums only, no DOM labels,
+        // message text, URLs, identifiers, or fingerprints.
+        console.warn('[LCG history scan]', {
+          reason: result.reason, messageCount: result.messageCount,
+          events: result.diagnostics.map(item => ({
+            phase: item.phase, step: item.step, scrollTop: item.scrollTop,
+            scrollHeight: item.scrollHeight, clientHeight: item.clientHeight,
+            logicalTop: item.logicalTop, scrollMode: item.scrollMode,
+            pageMessageCount: item.pageMessageCount, observedCount: item.observedCount,
+            addedCount: item.addedCount, totalMessageCount: item.totalMessageCount,
+            reason: item.reason, alignmentFailure: item.alignmentFailure,
+            overlapCount: item.overlapCount, contentOverlapCount: item.contentOverlapCount,
+            incomingCount: item.incomingCount, existingCount: item.existingCount,
+            duplicateCount: item.duplicateCount, incomingStableCount: item.incomingStableCount,
+            existingStableCount: item.existingStableCount
+          }))
+        })
+      }
+      return result
     } catch(error) {
       if(controller.signal.aborted) return cancelledResult()
       throw error
