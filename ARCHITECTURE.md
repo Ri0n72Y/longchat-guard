@@ -191,6 +191,8 @@ Schema 9 及更旧状态升级为 10：
 
 Scanner 继续使用稳定 head/tail、虚拟窗口重叠、有限恢复和 fail-closed 策略。
 
+Fork 本地排障分支：预加载返回实际滚动容器，验证复用同一对象；容器脱离 DOM 时拒绝扫描。只有成功对齐的窗口才更新消息记录。失败时在开发者控制台输出有限枚举、滚动几何与计数，正文指纹重叠仅作为诊断数量，不参与完整性证明。不输出 URL、DOM 标签、身份或正文，不写入扩展存储或上传。此诊断仅用于 fork 本地开发，不改变正式发行版的诊断策略。
+
 ## 10. Conversation Session 与新会话生命周期
 
 当前会话身份由 content script 的 `ConversationSessionState` 独立维护，不再由某一次 DOM parser 结果反推。它只保存页面生命周期所需的最小状态：当前 conversation ID、该 ID 是否从空白会话开始被连续观察，以及同标签页 document navigation 所需的短期 start evidence；不保存草稿正文。

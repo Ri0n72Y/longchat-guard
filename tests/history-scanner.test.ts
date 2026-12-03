@@ -279,6 +279,26 @@ describe('history scanner', () => {
 
     expect(result.complete).toBe(false)
     expect(result.reason).toBe('window_alignment_failed')
+    expect(result.diagnostics.filter(item => item.alignmentFailure).at(-1)).toMatchObject({
+      alignmentFailure: 'no_overlap', overlapCount: 0, contentOverlapCount: 0,
+      duplicateCount: 0, incomingCount: 2, existingCount: 2
+    })
+  })
+
+  it('diagnoses changed renderer IDs without claiming unverified continuity', async () => {
+    const surface = { scrollTop: 600, scrollHeight: 900, clientHeight: 300 }
+    const result = await scanHistorySource({
+      surface,
+      readWindow: () => surface.scrollTop >= 600
+        ? ['m2', 'm3'].map(message)
+        : ['m1', 'm2'].map(text => ({ ...message(text), stableHint: 'remounted-' + text }))
+    }, observe, { settle: async () => {}, maxAlignmentRetries: 0 })
+    expect(result.complete).toBe(false)
+    expect(result.diagnostics.find(item => item.alignmentFailure)).toMatchObject({
+      alignmentFailure: 'no_overlap', overlapCount: 0, contentOverlapCount: 1
+    })
+    expect(result.observedMessages.map(item => item.contentFingerprint)).toEqual(['m2', 'm3'])
+    expect(JSON.stringify(result.diagnostics)).not.toContain('remounted-')
   })
 
   it('keeps probing the top and incorporates older messages that appear late', async () => {

@@ -110,3 +110,10 @@
 - [ ] MutationObserver 忽略 sidebar / 无关页面 / Composer-only DOM churn；Assistant streaming、conversation renderer replacement、alert/toast 仍能触发后续测量。
 - [ ] 相同 GuardUiModel + busy state 不重复改写 Shadow DOM 或 16 段风险轨道。
 - [ ] 正式版无“复制诊断信息”入口，也不持续写入 runtime/scan diagnostic storage；旧诊断 key 只在 install/update 时一次性清理。
+
+## Fork 本地历史扫描修复验收
+
+- [ ] 自动预加载与完整验证使用同一滚动容器；已脱离 DOM 的容器不继续扫描。
+- [ ] 未对齐窗口不覆盖已确认消息；缺少身份重叠时仍拒绝校准。
+- [ ] 失败日志仅含有限枚举、几何与计数，无 URL、消息身份、正文、指纹或额外存储；对齐失败区分重复身份、无重叠、前缀冲突，正文重叠只作诊断。
+- [ ] 在原失败会话实机重试；检查 typecheck、tests、build，未确认完整读取前不视为修复完成。
